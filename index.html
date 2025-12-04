@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LEIP Time Tracker (Multi-Period)</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter font -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb;
+        }
+        .period-item:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen flex items-start justify-center">
+
+    <div id="app" class="w-full max-w-4xl bg-white shadow-2xl rounded-xl p-6 md:p-10 space-y-8">
+        <header class="text-center border-b pb-4">
+            <h1 class="text-3xl font-extrabold text-blue-800">LEIP Time Tracker</h1>
+            <p class="text-gray-500 mt-1">Manage multiple tracking periods and calculate your overall time balance.</p>
+        </header>
+        
+        <!-- User ID and Status -->
+        <div class="text-xs text-gray-500 bg-gray-50 p-3 rounded-lg flex justify-between items-center">
+            <span id="loading-status">Initializing Firebase...</span>
+            <span id="user-id" class="font-mono text-gray-700"></span>
+        </div>
+
+        <div id="loading-spinner" class="text-center py-10">
+            <svg class="animate-spin h-8 w-8 text-blue-500 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p class="mt-3 text-sm text-gray-600">Loading data...</p>
+        </div>
+
+        <div id="tracker-interface" class="space-y-6 hidden">
+            
+            <!-- Overall Summary Card -->
+            <div id="grand-total-card" class="p-6 rounded-xl shadow-lg transition duration-300 bg-gray-200">
+                <p class="text-md font-medium text-gray-700">Overall Time Balance (All Periods)</p>
+                <p id="grand-total-display" class="text-4xl font-extrabold text-gray-900 mt-1">0.0</p>
+            </div>
+
+            <div class="flex justify-between items-center border-b pb-3">
+                <h2 class="text-2xl font-bold text-gray-800">Tracking Periods</h2>
+                <button id="add-period-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg shadow-md transition duration-150 transform hover:scale-105">
+                    + Add New Period
+                </button>
+            </div>
+
+            <!-- Periods List Container -->
+            <div id="periods-list" class="space-y-3">
+                <p class="text-gray-500 text-center py-8" id="empty-list-msg">No periods added yet. Click "+ Add New Period" to start tracking.</p>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Modal for Adding/Editing a Period -->
+    <div id="add-period-modal" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 space-y-6">
+            <h3 class="text-2xl font-bold text-gray-800 border-b pb-3">Add New Tracking Period</h3>
+            
+            <form id="period-form" class="space-y-4">
+                
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-2">
+                        <label for="start-date" class="block text-sm font-medium text-gray-700">Start Date</label>
+                        <input type="date" id="start-date" required
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div class="space-y-2">
+                        <label for="end-date" class="block text-sm font-medium text-gray-700">End Date</label>
+                        <input type="date" id="end-date" required
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <label for="required-hours" class="block text-sm font-medium text-gray-700">Total Required Hours for Period</label>
+                    <input type="number" id="required-hours" value="0" min="0" required
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                           placeholder="e.g., 160 hours">
+                    <p class="text-xs text-gray-400">Total time required (e.g., 160 hours for a 4-week period).</p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-2">
+                        <label for="leip-hours" class="block text-sm font-medium text-gray-700">LEIP Published Hours</label>
+                        <input type="number" id="leip-hours" value="0" min="0" 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                               placeholder="e.g., 10 hours">
+                    </div>
+                    <div class="space-y-2">
+                        <label for="worked-hours" class="block text-sm font-medium text-gray-700">Actual Hours Worked</label>
+                        <input type="number" id="worked-hours" value="0" min="0" 
+                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                               placeholder="e.g., 140 hours">
+                    </div>
+                </div>
+                
+                <div class="flex justify-end space-x-3 pt-4">
+                    <button type="button" id="cancel-period-btn" class="text-gray-600 hover:text-gray-800 font-medium py-2 px-4 rounded-lg transition duration-150">
+                        Cancel
+                    </button>
+                    <button type="submit" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded-lg shadow-md transition duration-150 transform hover:scale-105">
+                        Save Period
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Your Real Configuration
+        const firebaseConfig = {
+          apiKey: "AIzaSyCcbEnK_aAjPpiUFlwyKxV799co1TEV7Wk",
+          authDomain: "easy-breezy-bash-co-tracker.firebaseapp.com",
+          projectId: "easy-breezy-bash-co-tracker",
+          storageBucket: "easy-breezy-bash-co-tracker.firebasestorage.app",
+          messagingSenderId: "404094794540",
+          appId: "1:404094794540:web:c60a8941e4413762924a89",
+          measurementId: "G-HMGRXFZRRS"
+        };
+        
+        // We define a static App ID for public use
+        const appId = 'leip-tracker-public'; 
+
+        let db, auth;
+        let userId = null;
+        let isAuthReady = false;
+        
+        // Log level for debugging Firestore issues
+        setLogLevel('error'); 
+
+        // --- Constants & Elements ---
+        const COLLECTION_NAME = 'leip_periods'; 
+
+        const $status = document.getElementById('loading-status');
+        const $userIdDisplay = document.getElementById('user-id');
+        const $loadingSpinner = document.getElementById('loading-spinner');
+        const $trackerInterface = document.getElementById('tracker-interface');
+        const $periodsList = document.getElementById('periods-list');
+        const $emptyListMsg = document.getElementById('empty-list-msg');
+        const $grandTotalCard = document.getElementById('grand-total-card');
+        const $grandTotalDisplay = document.getElementById('grand-total-display');
+        
+        const $addPeriodBtn = document.getElementById('add-period-btn');
+        const $addPeriodModal = document.getElementById('add-period-modal');
+        const $cancelPeriodBtn = document.getElementById('cancel-period-btn');
+        const $periodForm = document.getElementById('period-form');
+        
+        // Form Inputs
+        const $startDate = document.getElementById('start-date');
+        const $endDate = document.getElementById('end-date');
+        const $requiredHours = document.getElementById('required-hours');
+        const $leipHours = document.getElementById('leip-hours');
+        const $workedHours = document.getElementById('worked-hours');
+
+        /**
+         * Calculates the total deficit or surplus for a single period.
+         * Deficit = Required Hours - Credited Hours - Logged Hours
+         * @param {Object} period - The period data object.
+         * @returns {number} The calculated deficit (positive) or surplus (negative).
+         */
+        function calculateDeficit(period) {
+            const required = parseFloat(period.requiredHours || 0);
+            const leip = parseFloat(period.leipHours || 0);
+            const worked = parseFloat(period.workedHours || 0);
+            
+            // Deficit is the time remaining to fulfill the requirement
+            return required - leip - worked; 
+        }
+
+        /**
+         * Renders the list of periods and updates the grand total summary.
+         * @param {Array<Object>} periods - Array of period objects from Firestore.
+         */
+        function updateUI(periods) {
+            $periodsList.innerHTML = '';
+            let grandTotalDeficit = 0;
+
+            if (periods.length === 0) {
+                $emptyListMsg.classList.remove('hidden');
+                $grandTotalDisplay.textContent = '0.0';
+            } else {
+                $emptyListMsg.classList.add('hidden');
+
+                // 1. Render individual periods
+                periods.forEach(period => {
+                    const deficit = calculateDeficit(period);
+                    grandTotalDeficit += deficit;
+                    
+                    const isDeficit = deficit > 0.01;
+                    const balanceText = isDeficit ? 'Deficit' : 'Surplus';
+                    const sign = isDeficit ? '+' : '-';
+                    
+                    let bgColor, textColor;
+                    if (isDeficit) {
+                        bgColor = 'bg-red-100';
+                        textColor = 'text-red-700';
+                    } else if (deficit < -0.01) {
+                        bgColor = 'bg-green-100';
+                        textColor = 'text-green-700';
+                    } else {
+                        bgColor = 'bg-yellow-100';
+                        textColor = 'text-yellow-700';
+                    }
+                    
+                    const listItem = document.createElement('div');
+                    listItem.className = `period-item flex items-center justify-between p-4 ${bgColor} rounded-xl shadow-sm transition duration-150 ease-in-out border border-gray-200`;
+                    listItem.dataset.id = period.id;
+
+                    listItem.innerHTML = `
+                        <div class="flex-grow min-w-0">
+                            <p class="text-sm font-semibold text-gray-800">${period.startDate} to ${period.endDate}</p>
+                            <p class="text-xs text-gray-500 mt-1 truncate">Required: ${parseFloat(period.requiredHours).toFixed(1)}h | LEIP: ${parseFloat(period.leipHours).toFixed(1)}h | Worked: ${parseFloat(period.workedHours).toFixed(1)}h</p>
+                        </div>
+                        <div class="flex items-center space-x-4 ml-4">
+                            <span class="font-bold text-lg ${textColor}">
+                                ${sign} ${Math.abs(deficit).toFixed(1)}h (${balanceText})
+                            </span>
+                            <button class="delete-btn text-gray-400 hover:text-red-600 transition duration-150 p-1 rounded-full bg-white hover:bg-red-50">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                    <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm4 0a1 1 0 10-2 0v6a1 1 0 102 0V8z" clip-rule="evenodd" />
+                                </svg>
+                            </button>
+                        </div>
+                    `;
+                    $periodsList.appendChild(listItem);
+                });
+            }
+
+            // 2. Update Grand Total Card
+            const grandTotalIsDeficit = grandTotalDeficit > 0.01;
+            const grandTotalSign = grandTotalIsDeficit ? '+' : ''; // Show + for deficit, nothing for surplus
+            
+            $grandTotalDisplay.textContent = `${grandTotalSign}${grandTotalDeficit.toFixed(1)}h`;
+
+            // Style the Grand Total Card
+            let totalBg, totalText;
+            if (grandTotalIsDeficit) {
+                totalBg = 'bg-red-600';
+                totalText = 'text-white';
+                $grandTotalCard.querySelector('p:first-child').textContent = 'Overall Time Deficit';
+            } else if (grandTotalDeficit < -0.01) {
+                totalBg = 'bg-green-600';
+                totalText = 'text-white';
+                $grandTotalCard.querySelector('p:first-child').textContent = 'Overall Time Surplus';
+            } else {
+                totalBg = 'bg-yellow-400';
+                totalText = 'text-gray-900';
+                $grandTotalCard.querySelector('p:first-child').textContent = 'Overall Time Balance';
+            }
+            
+            $grandTotalCard.className = `p-6 rounded-xl shadow-lg transition duration-300 ${totalBg} ${totalText}`;
+        }
+
+        /**
+         * Adds a new period entry to Firestore.
+         */
+        async function addPeriod(event) {
+            event.preventDefault();
+            if (!isAuthReady || !userId) {
+                console.error('Authentication not ready.');
+                return;
+            }
+
+            const newPeriod = {
+                startDate: $startDate.value,
+                endDate: $endDate.value,
+                requiredHours: parseFloat($requiredHours.value || 0),
+                leipHours: parseFloat($leipHours.value || 0),
+                workedHours: parseFloat($workedHours.value || 0),
+                createdAt: new Date().toISOString()
+            };
+
+            if (newPeriod.startDate > newPeriod.endDate) {
+                 alert('Error: Start Date cannot be after End Date.'); 
+                 return;
+            }
+
+            try {
+                // Ensure the path uses valid appId and userId
+                const periodsCollectionRef = collection(db, 
+                    `artifacts/${appId}/users/${userId}/${COLLECTION_NAME}`
+                );
+                
+                await addDoc(periodsCollectionRef, newPeriod);
+                
+                // Close modal and reset form
+                $addPeriodModal.classList.add('hidden');
+                $periodForm.reset();
+                console.log('New period added successfully.');
+
+            } catch (error) {
+                console.error('Error adding period:', error);
+            }
+        }
+
+        /**
+         * Deletes a period entry from Firestore.
+         * @param {string} periodId - The ID of the document to delete.
+         */
+        async function deletePeriod(periodId) {
+            if (!isAuthReady || !userId) {
+                console.error('Authentication not ready.');
+                return;
+            }
+            
+            try {
+                const periodDocRef = doc(db, 
+                    `artifacts/${appId}/users/${userId}/${COLLECTION_NAME}`, 
+                    periodId
+                );
+                await deleteDoc(periodDocRef);
+                console.log('Period deleted successfully:', periodId);
+            } catch (error) {
+                console.error('Error deleting period:', error);
+            }
+        }
+
+        // --- Event Listeners ---
+        $addPeriodBtn.addEventListener('click', () => {
+            $addPeriodModal.classList.remove('hidden');
+            $addPeriodModal.style.display = 'flex';
+        });
+
+        $cancelPeriodBtn.addEventListener('click', () => {
+            $addPeriodModal.classList.add('hidden');
+            $addPeriodModal.style.display = 'none';
+            $periodForm.reset();
+        });
+
+        $periodForm.addEventListener('submit', addPeriod);
+        
+        $periodsList.addEventListener('click', (e) => {
+            const deleteButton = e.target.closest('.delete-btn');
+            if (deleteButton) {
+                const listItem = e.target.closest('.period-item');
+                if (listItem) {
+                    deletePeriod(listItem.dataset.id);
+                }
+            }
+        });
+
+
+        // --- Firebase Initialization and Auth ---
+        function initFirebase() {
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                $status.textContent = 'Authenticating...';
+                
+                // Simple Anonymous Sign-In for Public App
+                signInAnonymously(auth).catch(err => {
+                    console.error('Anonymous sign-in failed', err);
+                    $status.textContent = 'Auth Failed';
+                });
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        isAuthReady = true;
+                        $userIdDisplay.textContent = `User ID: ${userId}`;
+                        $status.textContent = 'Ready (Real-time)';
+                        
+                        listenForData();
+
+                        $loadingSpinner.classList.add('hidden');
+                        $trackerInterface.classList.remove('hidden');
+
+                    } else {
+                        userId = null;
+                        isAuthReady = false;
+                        $status.textContent = 'Authentication Failed';
+                        $userIdDisplay.textContent = 'N/A';
+                    }
+                });
+
+            } catch (error) {
+                $status.textContent = `Error: ${error.message}`;
+                console.error('Firebase initialization error:', error);
+            }
+        }
+
+        /**
+         * Sets up the real-time listener for the user's collection of periods.
+         */
+        function listenForData() {
+            if (!isAuthReady || !userId) return;
+
+            const periodsCollectionRef = collection(db, 
+                `artifacts/${appId}/users/${userId}/${COLLECTION_NAME}`
+            );
+
+            // Query to fetch all periods
+            const q = query(periodsCollectionRef); 
+
+            // Real-time listener
+            onSnapshot(q, (querySnapshot) => {
+                const periods = [];
+                querySnapshot.forEach((doc) => {
+                    periods.push({ id: doc.id, ...doc.data() });
+                });
+                
+                // Sort by startDate in descending order (most recent periods first in list)
+                periods.sort((a, b) => new Date(b.startDate) - new Date(a.startDate));
+
+                updateUI(periods);
+            }, (error) => {
+                console.error('Firestore onSnapshot error:', error);
+                $status.textContent = 'Real-time sync failed.';
+            });
+        }
+        
+        // Start the application setup
+        window.onload = () => {
+            initFirebase();
+        };
+
+    </script>
+</body>
+</html>
